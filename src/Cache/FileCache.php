@@ -213,8 +213,9 @@ class FileCache implements CacheInterface
         if ($query != '')
             $query = $this->hashString($query);
 
-        return rtrim(rtrim($this->cache_path, '/') . rtrim($path), '/') .
-            '/' . $query . '/';
+        $directory = rtrim($this->cache_path, '/') . '/' . trim($path, '/');
+
+        return rtrim($directory, '/') . '/' . $query . '/';
     }
 
     /**

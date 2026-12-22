@@ -36,32 +36,23 @@ use Jose\Component\Signature\JWSTokenSupport;
 use Jose\Component\Signature\JWSVerifier;
 use Jose\Component\Signature\Serializer\CompactSerializer;
 use Jose\Component\Signature\Serializer\JWSSerializerManager;
-use Psr\Http\Client\ClientInterface;
-use Psr\Http\Message\RequestFactoryInterface;
 use Seat\Eseye\Checker\Claim\AzpChecker;
 use Seat\Eseye\Checker\Claim\NameChecker;
 use Seat\Eseye\Checker\Claim\OwnerChecker;
 use Seat\Eseye\Checker\Claim\ScpChecker;
 use Seat\Eseye\Checker\Claim\SubEveCharacterChecker;
 use Seat\Eseye\Configuration;
-use Seat\Eseye\Exceptions\DiscoverServiceNotAvailableException;
 use Seat\Eseye\Exceptions\InvalidAuthenticationException;
 
 class EsiTokenValidator
 {
-    private ClientInterface $client;
     private JWSLoader $loader;
-    private RequestFactoryInterface $request_factory;
 
     public function __construct()
     {
         $header_checker_manager = $this->getJWTHeadersPolicy();
         $serialize_manager = $this->getSerializerManager();
         $jws_verifier = $this->getJWTVerifier();
-
-        // Init the HTTP client
-        $this->client = Configuration::getInstance()->getHttpClient();
-        $this->request_factory = Configuration::getInstance()->getHttpRequestFactory();
 
         $this->loader = new JWSLoader($serialize_manager, $jws_verifier, $header_checker_manager);
     }
@@ -79,10 +70,6 @@ class EsiTokenValidator
      */
     public function validateToken(string $client_id, string $access_token): array
     {
-        $sets = $this->getJwkSets();
-
-        $jwk_sets = JWKSet::createFromKeyData($sets);
-
         $claims_checker_manager = $this->getJWTClaimsPolicy($client_id);
 
         // convert raw access token into a JWS Token object
@@ -90,6 +77,18 @@ class EsiTokenValidator
 
         // apply token headers policy
         $this->loader->getHeaderCheckerManager()->check($jws, 0, ['alg']);
+
+        $kid = $jws->getSignature(0)->getProtectedHeader()['kid'] ?? null;
+        if ($kid !== null && (! is_string($kid) || $kid === ''))
+            throw new InvalidAuthenticationException('Invalid signing key ID.');
+
+        $jwk_sets = (new SsoMetadata(Configuration::getInstance()))->keys($kid);
+        if ($kid !== null) {
+            if (! $jwk_sets->has($kid))
+                throw new InvalidAuthenticationException('Unknown signing key ID.');
+
+            $jwk_sets = new JWKSet([$jwk_sets->get($kid)]);
+        }
 
         // validate token signature
         if (! $this->loader->getJwsVerifier()->verifyWithKeySet($jws, $jwk_sets, 0))
@@ -159,46 +158,5 @@ class EsiTokenValidator
             new NameChecker(),
             new OwnerChecker(),
         ]);
-    }
-
-    /**
-     * @return array
-     *
-     * @throws \Psr\Http\Client\ClientExceptionInterface
-     * @throws \Seat\Eseye\Exceptions\InvalidContainerDataException
-     * @throws \Seat\Eseye\Exceptions\DiscoverServiceNotAvailableException
-     */
-    private function getJwkSets(): array
-    {
-        $metadata = $this->getAuthServerMetadata();
-        $jwk_set_uri = $metadata->jwks_uri;
-
-        $request = $this->request_factory->createRequest('GET', $jwk_set_uri);
-        $response = $this->client->sendRequest($request);
-
-        return json_decode($response->getBody(), true);
-    }
-
-    /**
-     * @return object
-     *
-     * @throws \Psr\Http\Client\ClientExceptionInterface
-     * @throws \Seat\Eseye\Exceptions\InvalidContainerDataException
-     * @throws \Seat\Eseye\Exceptions\DiscoverServiceNotAvailableException
-     */
-    private function getAuthServerMetadata(): object
-    {
-        $oauth_discovery = sprintf('%s://%s:%d/.well-known/oauth-authorization-server',
-            Configuration::getInstance()->sso_scheme,
-            Configuration::getInstance()->sso_host,
-            Configuration::getInstance()->sso_port);
-
-        $request = $this->request_factory->createRequest('GET', $oauth_discovery);
-        $response = $this->client->sendRequest($request);
-
-        if ($response->getStatusCode() >= 400)
-            throw new DiscoverServiceNotAvailableException($response->getBody()->getContents());
-
-        return json_decode($response->getBody());
     }
 }
