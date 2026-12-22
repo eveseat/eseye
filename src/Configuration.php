@@ -141,6 +141,7 @@ class Configuration
                 'The configuration is empty/invalid values');
 
         $this->configuration = $configuration;
+        $this->cache = null;
     }
 
     /**
@@ -237,6 +238,9 @@ class Configuration
      */
     public function __set(string $name, mixed $value)
     {
+        if ($name === 'cache')
+            $this->cache = null;
+
         return $this->configuration->$name = $value;
     }
 }

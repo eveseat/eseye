@@ -30,5 +30,16 @@ echo $character_info->name;
 
 For a more complete usage example, please refer to [example.php](example.php)
 
+## SSO metadata caching
+
+Eseye uses the configured cache for OAuth discovery and signing keys. Configure a
+persistent cache before validating tokens to share these documents across workers.
+The standalone default, `NullCache`, disables reuse. SeAT's eveapi client already
+configures a cache.
+
+Each document expires independently according to its HTTP freshness headers.
+An unknown signing key ID can trigger an early key set refresh, with a 60-second
+cooldown per key set. Every token still undergoes signature and claims validation.
+
 ## documentation
 For up to date documentation, more examples and other goodies, please check out the [project wiki](https://github.com/eveseat/eseye/wiki)!
