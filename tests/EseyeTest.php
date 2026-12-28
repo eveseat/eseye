@@ -291,6 +291,40 @@ class EseyeTest extends TestCase
         $this->assertEquals('bar', $response->foo);
     }
 
+    public function testEseyeCachesResponsesPerCompatibilityDate()
+    {
+        self::$http_feed_handler->reset();
+        self::$http_feed_handler->append(
+            new Response(200, ['Expires' => carbon()->addDay()->toRfc7231String()], json_encode(['foo' => 'old'])),
+            new Response(200, ['Expires' => carbon()->addDay()->toRfc7231String()], json_encode(['foo' => 'new'])),
+        );
+
+        // update cache engine to file cache engine
+        $configuration = Configuration::getInstance();
+        $configuration->file_cache_location = __DIR__ . '/../cache/' . uniqid('', true);
+        $reflection = new ReflectionClass($configuration);
+        $reflection->getProperty('cache')->setValue($configuration, new FileCache());
+        $configuration->getCache()->clear();
+
+        // Update the fetchers client
+        $this->esi->setFetcher(new Fetcher);
+
+        $this->esi->setCompatibilityDate('2025-07-20');
+        $this->assertEquals('old', $this->esi->invoke('get', '/foo')->foo);
+
+        $this->esi->setCompatibilityDate('2026-11-19');
+        $response = $this->esi->invoke('get', '/foo');
+
+        $this->assertFalse($response->isCachedLoad());
+        $this->assertEquals('new', $response->foo);
+
+        $this->esi->setCompatibilityDate('2025-07-20');
+        $response = $this->esi->invoke('get', '/foo');
+
+        $this->assertTrue($response->isCachedLoad());
+        $this->assertEquals('old', $response->foo);
+    }
+
     public function testEseyeMakesEsiApiCallWithExpiredCachedResponseAndValidEtag()
     {
         self::$http_feed_handler->reset();

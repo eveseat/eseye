@@ -48,7 +48,7 @@ class Eseye
     /**
      * The Eseye Version.
      */
-    const VERSION = '3.2.0';
+    const VERSION = '3.3.0';
 
     /**
      * @var \Seat\Eseye\Containers\EsiAuthentication|null
@@ -362,7 +362,7 @@ class Eseye
 
         // Cache the response if it was a get and is not already expired
         if ($this->isCachable($method, $result))
-            $this->getCache()->set($uri, $result);
+            $this->getCache()->set($this->buildCacheKey($uri), $result);
 
         // In preparation for the next request, perform some
         // self cleanups of this objects request data such as
@@ -455,6 +455,17 @@ class Eseye
     }
 
     /**
+     * Build the cache key of a request. ESI may answer differently for each compatibility date.
+     *
+     * @param  \Psr\Http\Message\UriInterface  $uri
+     * @return string
+     */
+    private function buildCacheKey(UriInterface $uri): string
+    {
+        return (string) Uri::withQueryValue($uri, 'compatibility_date', $this->compatibility_date);
+    }
+
+    /**
      * Handle request that might be cached.
      *
      * @param  string  $method
@@ -467,7 +478,7 @@ class Eseye
      */
     private function handleCacheEntry(string $method, UriInterface $uri): ?EsiResponse
     {
-        $cache_entry = $this->getCache()->get($uri);
+        $cache_entry = $this->getCache()->get($this->buildCacheKey($uri));
 
         // If we were not able to retrieve data from cache, abort and return null
         if (! $cache_entry)
@@ -494,7 +505,7 @@ class Eseye
             $cache_entry->setExpires($result->expires());
 
             // store updated response in cache to renew internal cache duration
-            $this->getCache()->set($uri, $cache_entry);
+            $this->getCache()->set($this->buildCacheKey($uri), $cache_entry);
 
             $cache_entry->setIsCachedLoad();
         }
